@@ -397,6 +397,8 @@ type PlanParams struct {
 	IntervalCount int `json:"intervalCount"`
 	// TotalCycles is the number of charges before the subscription ends (0 = unlimited).
 	TotalCycles int `json:"totalCycles"`
+	// TrialDays is an optional free-trial length in days (0–365) before the first charge.
+	TrialDays int `json:"trialDays,omitempty"`
 }
 
 // SubscribeParams subscribes a customer to an existing plan.
