@@ -194,7 +194,7 @@ func TestErrorMapping(t *testing.T) {
 func TestIdempotencyKeyForwardedAfterSigning(t *testing.T) {
 	c, cap := newStub(t, 202, `{"merchantBatchNo":"po_1"}`)
 	_, err := c.Payouts.Create(context.Background(),
-		[]PayoutItem{{RecipientAddress: "0xabc", Chain: "MATIC", Amount: Money{Amount: "1.00", Currency: "USDT"}}},
+		PayoutParams{Items: []PayoutItem{{RecipientAddress: "0xabc", Chain: "MATIC", Amount: Money{Amount: "1.00", Currency: "USDT"}}}},
 		WithIdempotencyKey("batch-001"),
 	)
 	if err != nil {
@@ -242,7 +242,7 @@ func TestSubscriptionPlansNested(t *testing.T) {
 func TestIdempotencyKeyOmitted(t *testing.T) {
 	c, cap := newStub(t, 202, `{}`)
 	_, _ = c.Payouts.Create(context.Background(),
-		[]PayoutItem{{RecipientAddress: "0xabc", Chain: "MATIC", Amount: Money{Amount: "1", Currency: "USDT"}}})
+		PayoutParams{Items: []PayoutItem{{RecipientAddress: "0xabc", Chain: "MATIC", Amount: Money{Amount: "1", Currency: "USDT"}}}})
 	if cap.headers.Get("Idempotency-Key") != "" {
 		t.Fatal("idempotency key should be absent")
 	}

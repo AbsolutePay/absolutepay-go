@@ -90,27 +90,41 @@ type PayoutItem struct {
 	Memo string `json:"memo,omitempty"`
 }
 
-// Create submits a batch payout of items and returns the batch details as JSON.
-// Pass WithIdempotencyKey to make retries safe: replaying with the same key returns
-// the original batch instead of paying twice. It returns an error if rejected.
-// Example:
+// PayoutParams is the body of a batch payout.
+type PayoutParams struct {
+	// Items are the recipients; at least one is required.
+	Items []PayoutItem `json:"items"`
+	// FeeMode says who pays the fee: FeeModeSender (the default when empty) or
+	// FeeModeRecipient. It applies to every item in the batch.
+	FeeMode FeeMode `json:"feeMode,omitempty"`
+}
+
+// Create submits a batch payout and returns the batch details as JSON. Each
+// sub-order reports its total fee; price one beforehand with Fees.Preview
+// (PaymentPayout, the chain and the same FeeMode). Pass WithIdempotencyKey to make
+// retries safe: replaying with the same key returns the original batch instead of
+// paying twice. It returns an error if rejected, e.g. a *Error with Code
+// "amount_below_fee" (400) when the recipient pays and the amount does not cover
+// the fee, or "fee_unavailable" (503) when the fee cannot be priced right now
+// (retry shortly). Example:
 //
-//	batch, err := ap.Payouts.Create(ctx,
-//		[]absolutepay.PayoutItem{{
+//	batch, err := ap.Payouts.Create(ctx, absolutepay.PayoutParams{
+//		Items: []absolutepay.PayoutItem{{
 //			RecipientAddress: "T...",
 //			Chain:            "TRX",
 //			Amount:           absolutepay.Money{Amount: "5.00", Currency: "USDT"},
 //		}},
-//		absolutepay.WithIdempotencyKey("payout-2026-06-01-001"),
-//	)
-func (s *PayoutsService) Create(ctx context.Context, items []PayoutItem, opts ...RequestOption) (JSON, error) {
+//		FeeMode: absolutepay.FeeModeRecipient,
+//	}, absolutepay.WithIdempotencyKey("payout-2026-06-01-001"))
+func (s *PayoutsService) Create(ctx context.Context, p PayoutParams, opts ...RequestOption) (JSON, error) {
 	var out JSON
-	return out, s.c.do(ctx, http.MethodPost, "/v1/payouts", map[string]any{"items": items}, headersFrom(opts), &out)
+	return out, s.c.do(ctx, http.MethodPost, "/v1/payouts", p, headersFrom(opts), &out)
 }
 
-// Options lists the supported chains plus the per-chain withdraw fee and limits for
-// a currency, as a Page (one item per chain option). currency is the asset code
-// (e.g. "USDT"). It returns the options, or an error.
+// Options lists the supported chains and their limits for a currency, as a Page
+// (one item per chain option: chain, label, minWithdraw, maxWithdraw, minConfirm,
+// memoRequired). It carries no fee; use Fees.Preview to price a payout. currency
+// is the asset code (e.g. "USDT"). It returns the options, or an error.
 func (s *PayoutsService) Options(ctx context.Context, currency string) (*Page[JSON], error) {
 	return getPage[JSON](ctx, s.c, "/v1/payouts/options"+qs(map[string]string{"currency": currency}))
 }
