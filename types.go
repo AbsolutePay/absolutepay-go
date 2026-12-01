@@ -29,6 +29,21 @@ const (
 	PaymentGiftCard PaymentType = "GIFTCARD"
 )
 
+// FeeMode says who pays a payout's fee. Use FeeModeSender or FeeModeRecipient;
+// the zero value lets the API apply its default (FeeModeSender).
+type FeeMode string
+
+// The FeeMode values accepted by payouts and fee previews.
+const (
+	// FeeModeSender (the default) delivers exactly the amount to the recipient and
+	// debits the balance the amount plus the fee.
+	FeeModeSender FeeMode = "sender"
+	// FeeModeRecipient debits the balance exactly the amount and takes the fee out
+	// of what the recipient gets. An amount that does not cover the fee is refused
+	// with 400 amount_below_fee.
+	FeeModeRecipient FeeMode = "recipient"
+)
+
 // Order is the sort direction for list endpoints. It is a string alias; use
 // OrderAsc / OrderDesc (or pass "asc" / "desc" directly).
 type Order = string
@@ -51,6 +66,21 @@ type Balance struct {
 	Locked string `json:"locked"`
 }
 
+// FeePreviewParams selects the amount and operation to price with Fees.Preview.
+type FeePreviewParams struct {
+	// Amount is the decimal-string amount to price, e.g. "100.00". Required.
+	Amount string
+	// Currency is the asset code of Amount, e.g. "USDT". Required.
+	Currency string
+	// PaymentType is one of the Payment* constants; "" means PaymentCheckout.
+	PaymentType PaymentType
+	// Chain is the network, e.g. "MATIC". Required for PaymentWithdrawal and
+	// PaymentPayout (payout fees are per-chain); ignored otherwise.
+	Chain string
+	// FeeMode says who pays a payout's fee ("" means FeeModeSender). Payouts only.
+	FeeMode FeeMode
+}
+
 // FeePreview is the total fee (and net) for a given amount.
 type FeePreview struct {
 	// Amount is the input amount the fee was computed on, as a decimal string.
@@ -61,8 +91,14 @@ type FeePreview struct {
 	PaymentType PaymentType `json:"paymentType"`
 	// Fee is the total fee charged on the amount, as a decimal string.
 	Fee string `json:"fee"`
-	// Net is the amount remaining after the fee, as a decimal string.
+	// Net is the amount remaining after the fee, as a decimal string. For a payout
+	// it is what the recipient gets (the amount itself under FeeModeSender).
 	Net string `json:"net"`
+	// FeeMode is who pays the fee. Set on payout previews only.
+	FeeMode FeeMode `json:"feeMode,omitempty"`
+	// Debit is what leaves the balance, as a decimal string: amount + fee under
+	// FeeModeSender, the amount under FeeModeRecipient. Set on payout previews only.
+	Debit string `json:"debit,omitempty"`
 }
 
 // Page is one page of a cursor-paginated list. T is the element type; loosely

@@ -55,19 +55,20 @@ func (s *BalancesService) List(ctx context.Context) (*Page[Balance], error) {
 // balances:read scope.
 type FeesService struct{ c *Client }
 
-// Preview returns the fee breakdown for an amount and payment type. amount is the
-// decimal-string value; currency is its code (e.g. "USDT"); paymentType is one of
-// the Payment* constants (pass "" for the default CHECKOUT). chain is the network
-// (e.g. "MATIC"): REQUIRED for PaymentWithdrawal/PaymentPayout (payout fees are
-// per-chain) and ignored for pay-in — pass "" for CHECKOUT. It returns a
-// *FeePreview, or an error (a *Error with Code "chain_required" if chain is missing
-// for a withdrawal/payout).
-func (s *FeesService) Preview(ctx context.Context, amount, currency string, paymentType PaymentType, chain string) (*FeePreview, error) {
-	if (paymentType == PaymentWithdrawal || paymentType == PaymentPayout) && chain == "" {
+// Preview returns the total fee for p.Amount under p.PaymentType. For a payout
+// (PaymentWithdrawal/PaymentPayout) p.Chain is required and p.FeeMode selects who
+// pays; the result then also carries Debit (what leaves the balance) and Net (what
+// the recipient gets). It returns a *FeePreview, or an error (a *Error with Code
+// "chain_required" if a payout preview has no chain).
+func (s *FeesService) Preview(ctx context.Context, p FeePreviewParams) (*FeePreview, error) {
+	if (p.PaymentType == PaymentWithdrawal || p.PaymentType == PaymentPayout) && p.Chain == "" {
 		return nil, &Error{Status: 400, Code: "chain_required", Title: "a chain is required to preview a payout/withdrawal fee"}
 	}
 	var out FeePreview
-	q := qs(map[string]string{"amount": amount, "currency": currency, "paymentType": paymentType, "chain": chain})
+	q := qs(map[string]string{
+		"amount": p.Amount, "currency": p.Currency, "paymentType": p.PaymentType,
+		"chain": p.Chain, "feeMode": string(p.FeeMode),
+	})
 	return &out, s.c.do(ctx, http.MethodGet, "/v1/fees/preview"+q, nil, nil, &out)
 }
 
@@ -89,27 +90,41 @@ type PayoutItem struct {
 	Memo string `json:"memo,omitempty"`
 }
 
-// Create submits a batch payout of items and returns the batch details as JSON.
-// Pass WithIdempotencyKey to make retries safe: replaying with the same key returns
-// the original batch instead of paying twice. It returns an error if rejected.
-// Example:
+// PayoutParams is the body of a batch payout.
+type PayoutParams struct {
+	// Items are the recipients; at least one is required.
+	Items []PayoutItem `json:"items"`
+	// FeeMode says who pays the fee: FeeModeSender (the default when empty) or
+	// FeeModeRecipient. It applies to every item in the batch.
+	FeeMode FeeMode `json:"feeMode,omitempty"`
+}
+
+// Create submits a batch payout and returns the batch details as JSON. Each
+// sub-order reports its total fee; price one beforehand with Fees.Preview
+// (PaymentPayout, the chain and the same FeeMode). Pass WithIdempotencyKey to make
+// retries safe: replaying with the same key returns the original batch instead of
+// paying twice. It returns an error if rejected, e.g. a *Error with Code
+// "amount_below_fee" (400) when the recipient pays and the amount does not cover
+// the fee, or "fee_unavailable" (503) when the fee cannot be priced right now
+// (retry shortly). Example:
 //
-//	batch, err := ap.Payouts.Create(ctx,
-//		[]absolutepay.PayoutItem{{
+//	batch, err := ap.Payouts.Create(ctx, absolutepay.PayoutParams{
+//		Items: []absolutepay.PayoutItem{{
 //			RecipientAddress: "T...",
 //			Chain:            "TRX",
 //			Amount:           absolutepay.Money{Amount: "5.00", Currency: "USDT"},
 //		}},
-//		absolutepay.WithIdempotencyKey("payout-2026-06-01-001"),
-//	)
-func (s *PayoutsService) Create(ctx context.Context, items []PayoutItem, opts ...RequestOption) (JSON, error) {
+//		FeeMode: absolutepay.FeeModeRecipient,
+//	}, absolutepay.WithIdempotencyKey("payout-2026-06-01-001"))
+func (s *PayoutsService) Create(ctx context.Context, p PayoutParams, opts ...RequestOption) (JSON, error) {
 	var out JSON
-	return out, s.c.do(ctx, http.MethodPost, "/v1/payouts", map[string]any{"items": items}, headersFrom(opts), &out)
+	return out, s.c.do(ctx, http.MethodPost, "/v1/payouts", p, headersFrom(opts), &out)
 }
 
-// Options lists the supported chains plus the per-chain withdraw fee and limits for
-// a currency, as a Page (one item per chain option). currency is the asset code
-// (e.g. "USDT"). It returns the options, or an error.
+// Options lists the supported chains and their limits for a currency, as a Page
+// (one item per chain option: chain, label, minWithdraw, maxWithdraw, minConfirm,
+// memoRequired). It carries no fee; use Fees.Preview to price a payout. currency
+// is the asset code (e.g. "USDT"). It returns the options, or an error.
 func (s *PayoutsService) Options(ctx context.Context, currency string) (*Page[JSON], error) {
 	return getPage[JSON](ctx, s.c, "/v1/payouts/options"+qs(map[string]string{"currency": currency}))
 }

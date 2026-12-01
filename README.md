@@ -97,6 +97,45 @@ _, _ = ap.Checkouts.Update(ctx, link["token"].(string), absolutepay.ResourceUpda
 _ = ap.Checkouts.Delete(ctx, link["token"].(string))
 ```
 
+## Payouts
+
+`Payouts.Options` lists the chains and limits (`minWithdraw`, `maxWithdraw`,
+`memoRequired`) for a currency; it carries no fee. Price a payout with `Fees.Preview`,
+passing the chain and who pays the fee:
+
+- `FeeModeSender` (default): the recipient gets exactly the amount; your balance pays
+  amount + fee.
+- `FeeModeRecipient`: your balance pays exactly the amount; the fee comes out of what
+  the recipient gets.
+
+```go
+quote, err := ap.Fees.Preview(ctx, absolutepay.FeePreviewParams{
+	Amount:      "50.00",
+	Currency:    "USDT",
+	PaymentType: absolutepay.PaymentPayout,
+	Chain:       "TRX",
+	FeeMode:     absolutepay.FeeModeRecipient,
+})
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(quote.Fee, quote.Debit, quote.Net) // total fee, leaves balance, recipient gets
+
+items := []absolutepay.PayoutItem{{
+	RecipientAddress: "T...",
+	Chain:            "TRX",
+	Amount:           absolutepay.Money{Amount: "50.00", Currency: "USDT"},
+}}
+batch, err := ap.Payouts.Create(ctx, absolutepay.PayoutParams{
+	Items:   items,
+	FeeMode: absolutepay.FeeModeRecipient,
+}, absolutepay.WithIdempotencyKey("payout-2026-12-01-001"))
+```
+
+Each sub-order in the batch reports its total `fee`. A recipient-paid amount that does
+not cover the fee fails with `400 amount_below_fee`; `503 fee_unavailable` means the fee
+can't be priced right now, so retry shortly.
+
 ## Idempotency
 
 Money-moving POSTs (`Payouts.Create`, `Refunds.Create`, `Conversions.Execute`,
@@ -117,7 +156,7 @@ _, err := ap.Refunds.Create(ctx, absolutepay.RefundParams{
 Non-2xx responses return an `*absolutepay.Error`:
 
 ```go
-_, err := ap.Payouts.Create(ctx, items)
+_, err := ap.Payouts.Create(ctx, absolutepay.PayoutParams{Items: items})
 var apErr *absolutepay.Error
 if errors.As(err, &apErr) {
 	fmt.Println(apErr.Status, apErr.Code, apErr.Detail, apErr.RequestID)
