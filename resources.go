@@ -55,19 +55,20 @@ func (s *BalancesService) List(ctx context.Context) (*Page[Balance], error) {
 // balances:read scope.
 type FeesService struct{ c *Client }
 
-// Preview returns the fee breakdown for an amount and payment type. amount is the
-// decimal-string value; currency is its code (e.g. "USDT"); paymentType is one of
-// the Payment* constants (pass "" for the default CHECKOUT). chain is the network
-// (e.g. "MATIC"): REQUIRED for PaymentWithdrawal/PaymentPayout (payout fees are
-// per-chain) and ignored for pay-in — pass "" for CHECKOUT. It returns a
-// *FeePreview, or an error (a *Error with Code "chain_required" if chain is missing
-// for a withdrawal/payout).
-func (s *FeesService) Preview(ctx context.Context, amount, currency string, paymentType PaymentType, chain string) (*FeePreview, error) {
-	if (paymentType == PaymentWithdrawal || paymentType == PaymentPayout) && chain == "" {
+// Preview returns the total fee for p.Amount under p.PaymentType. For a payout
+// (PaymentWithdrawal/PaymentPayout) p.Chain is required and p.FeeMode selects who
+// pays; the result then also carries Debit (what leaves the balance) and Net (what
+// the recipient gets). It returns a *FeePreview, or an error (a *Error with Code
+// "chain_required" if a payout preview has no chain).
+func (s *FeesService) Preview(ctx context.Context, p FeePreviewParams) (*FeePreview, error) {
+	if (p.PaymentType == PaymentWithdrawal || p.PaymentType == PaymentPayout) && p.Chain == "" {
 		return nil, &Error{Status: 400, Code: "chain_required", Title: "a chain is required to preview a payout/withdrawal fee"}
 	}
 	var out FeePreview
-	q := qs(map[string]string{"amount": amount, "currency": currency, "paymentType": paymentType, "chain": chain})
+	q := qs(map[string]string{
+		"amount": p.Amount, "currency": p.Currency, "paymentType": p.PaymentType,
+		"chain": p.Chain, "feeMode": string(p.FeeMode),
+	})
 	return &out, s.c.do(ctx, http.MethodGet, "/v1/fees/preview"+q, nil, nil, &out)
 }
 
